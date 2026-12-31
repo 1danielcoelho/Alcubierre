@@ -12,7 +12,7 @@ export const THICKEST = 1.8; // m, the most for its wall. It must not touch the 
 export const STOP = 120; // m, it goes back and forth between A at x = -STOP and B at x = STOP
 export const MOST_TRIPS = 8; // remembered, for light that is still on its way
 
-const RAMP = 3; // s for speeding up, and the same for slowing down
+export const RAMP = 3; // s for speeding up, and the same for slowing down
 const MOST_RAMPING = 0.35; // share of the way for each of them
 
 // The gangway from the platform to the ship, for z from `far` to `near`. It is pulled in before the

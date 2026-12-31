@@ -133,6 +133,41 @@ export function topAt({ min, max, kind }, x, halfWidth = 0) {
   return min[1] + (max[1] - min[1]) * Math.min(1, Math.max(0, along / (max[0] - min[0])));
 }
 
+/** Does a straight line from `from` in direction d get to this box within `limit` m? */
+function hits(solid, from, d, limit) {
+  const { min, max, kind } = solid;
+  if (kind === LEAVES) {
+    const q = from.map((v, i) => v - (min[i] + max[i]) / 2);
+    const [b, c] = [q.reduce((sum, v, i) => sum + v * d[i], 0), q.reduce((sum, v) => sum + v * v, 0) - ((max[0] - min[0]) / 2) ** 2];
+    return b * b > c && c > 0 && b < 0 && -b - Math.sqrt(b * b - c) < limit;
+  }
+  let [first, last] = [1e-4, limit];
+  for (let i = 0; i < 3; i++) {
+    const [a, b] = [(min[i] - from[i]) / d[i], (max[i] - from[i]) / d[i]];
+    first = Math.max(first, Math.min(a, b));
+    last = Math.min(last, Math.max(a, b));
+  }
+  if (!(first < last)) return false;
+  // A straight line that isn't below the slope of a ramp at either end never is
+  return [first, last].some((s) => from[1] + s * d[1] <= topAt(solid, from[0] + s * d[0]) + 1e-9);
+}
+
+let [street, ship] = [null, null];
+
+/** Is there anything on the street within `limit` m of `from` in direction d? Without the gangways. */
+export function isBlocked(from, d, limit) {
+  street ??= buildStreet();
+  return street.some((solid) => hits(solid, from, d, limit));
+}
+
+/** The same for the ship, relative to its middle. Without its railing and rings, which are thin. */
+export function isBlockedByShip(from, d, limit) {
+  ship ??= buildShip();
+  const s = (DECK.y - from[1]) / d[1];
+  if (s > 0 && s < limit && Math.hypot(from[0] + s * d[0], from[2] + s * d[2]) < DECK.radius) return true;
+  return ship.some((solid) => hits(solid, from, d, limit));
+}
+
 const CHUNK = 6;
 
 /** Neighbours together, so that a ray can skip most of them at once: [{min, max, boxes}]. */

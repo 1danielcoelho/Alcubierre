@@ -5,7 +5,7 @@ import { SideView } from './map.js';
 
 const REAL_C = 299792458;
 const $ = (id) => document.getElementById(id);
-export const EFFECTS = ['doppler', 'beaming'];
+export const EFFECTS = ['doppler', 'beaming', 'shockwave'];
 export const PLACES = ['ship', 'a', 'middle', 'b'];
 
 // Slider position 0..1 to 1 m/s..real c, as in Lightspeed. Squaring gives the interesting slow end more room.

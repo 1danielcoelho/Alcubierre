@@ -5,7 +5,9 @@ import { MOST_TRIPS, clockSpeed } from './drive.js';
 import { Resolution } from './resolution.js';
 import { packScene } from './scene.js';
 import { fullscreenVertex, traceFragment } from './shader.js';
-import { buildLookup } from './spectrum.js';
+import { ROWS, WIDTH } from './shockwave.js';
+import { EMITTER_ROW, buildLookup, readLookup } from './spectrum.js';
+import { MOST_WAVES, Waves, flashAt, memory } from './waves.js';
 
 const MOST_PIXELS = 3840 * 2160;
 
@@ -24,7 +26,9 @@ export class View {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' });
     const { Vector2, Vector3, Vector4, Matrix3 } = THREE;
     const scene = packScene();
-    const spectra = buildLookup();
+    const spectra = (this.spectra = buildLookup());
+    this.waves = new Waves();
+    this.shown = []; // the maps in uWaves
     const uniforms = {
       uSize: new Vector2(), uZoom: 1, uView: new Matrix3(), uAboard: false, uCamera: new Vector3(), uBeta: new Vector3(),
       uWall: 1,
@@ -35,6 +39,9 @@ export class View {
       uGroups: createTexture(scene.groups, 2, scene.groupCount),
       uSpectra: createTexture(spectra.data, spectra.width, spectra.height),
       uDoppler: true, uBeaming: true, uClock: new Vector2(),
+      uWaves: createTexture(new Float32Array(4 * WIDTH * ROWS * MOST_WAVES), WIDTH, ROWS * MOST_WAVES),
+      uWaveCount: 0, uWaveTrips: Array.from({ length: MOST_WAVES }, () => new Vector2()), uMemory: 1,
+      uFlashFrom: new Vector3(), uFlash: new Vector3(),
     };
     this.material = new THREE.RawShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -61,7 +68,7 @@ export class View {
     if (this.resolution.update(elapsed)) this.resize();
   }
 
-  setScene(player, drive, { c, wall, effects }) {
+  setScene(player, drive, { c, wall, effects, speed }) {
     const { uniforms } = this.material;
     const set = (name, value) => (uniforms[name].value = value);
     const [sy, cy, sp, cp] = [Math.sin(player.yaw), Math.cos(player.yaw), Math.sin(player.pitch), Math.cos(player.pitch)];
@@ -83,6 +90,26 @@ export class View {
       uniforms.uEnds.value[i].set(trip.from, trip.to, c * trip.gangway);
     });
     uniforms.uClock.value.set(drive.turns % 12, clockSpeed(c) / c);
+    this.setWaves(player, drive, c, effects.shockwave ? this.waves.current(drive, c, wall, speed) : []);
+  }
+
+  setWaves(player, drive, c, waves) {
+    const { uWaves, uWaveCount, uWaveTrips, uMemory, uFlashFrom, uFlash } = this.material.uniforms;
+    uWaveCount.value = waves.length;
+    uMemory.value = memory(c);
+    waves.forEach(({ map, start, side }, i) => {
+      uWaveTrips.value[i].set(start, side);
+      if (this.shown[i] === map) return;
+      this.shown[i] = map;
+      uWaves.value.image.data.set(map, i * map.length);
+      uWaves.value.needsUpdate = true;
+    });
+    const at = [player.x, player.eyeY, player.position[2]];
+    const flash = flashAt(waves, at, player.velocity(c).map((v) => v / c), c);
+    uFlash.value.set(0, 0, 0);
+    if (!flash) return;
+    uFlashFrom.value.set(...flash.from);
+    uFlash.value.set(...readLookup(this.spectra, EMITTER_ROW.wave, flash.D)).multiplyScalar(flash.light);
   }
 
   draw(target = null) {

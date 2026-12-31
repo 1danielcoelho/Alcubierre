@@ -16,7 +16,9 @@ import {
   CLOCK, DECK, DIALS, LEAVES, LETTER_A, LETTER_B, MATERIAL_ID, RAIL, RAMP_DOWN, RAMP_UP, RINGS, STREET,
   WINDOWS, packScene,
 } from './scene.js';
-import { EMITTER_ROW, OCTAVES, PER_OCTAVE } from './spectrum.js';
+import { FIRST, ROWS, STEP, WIDTH } from './shockwave.js';
+import { EMITTER_ROW, OCTAVES, PER_MATERIAL, PER_OCTAVE } from './spectrum.js';
+import { MOST_WAVES, REACH } from './waves.js';
 
 const float = (x) => (Number.isInteger(x) ? `${x}.0` : `${x}`);
 const SCENE = packScene();
@@ -229,7 +231,7 @@ const vec3 SUN = normalize(vec3(${SUN_DIRECTION.map(float).join(', ')}));
 const float TAU = 6.28318530718;
 
 // The current pixel's light, set by startPixel()
-float gSun, gSky, gColumn, gGain;
+float gSun, gSky, gWave, gColumn, gGain;
 
 void setDoppler(float D) {
   float column = (log2(uDoppler ? D : 1.0) + ${OCTAVES}.0) * ${PER_OCTAVE}.0;
@@ -238,8 +240,9 @@ void setDoppler(float D) {
   gGain = uBeaming ? D * D * D * D : 1.0;
 }
 
-void startPixel(float D, vec3 n, float sun) {
+void startPixel(float D, vec3 n, float sun, float wave) {
   gSun = sun;
+  gWave = wave;
   gSky = 0.75 + 0.25 * n.y;
   setDoppler(D);
 }
@@ -252,8 +255,9 @@ vec3 spectrum(int row) {
 
 // Color of a material in the current light. Light adds up, so mixing these is exact.
 vec3 look(int material) {
-  int row = 3 * material;
-  return gSun * spectrum(row) + gSky * spectrum(row + 1) + spectrum(row + 2);
+  int row = ${PER_MATERIAL} * material;
+  vec3 color = gSun * spectrum(row) + gSky * spectrum(row + 1) + spectrum(row + 2);
+  return gWave > 0.0 ? color + gWave * spectrum(row + 3) : color;
 }
 
 /** How much of the pixel, which is w wide, is in the part of every period of 1 that is between low and high. */
@@ -374,6 +378,16 @@ vec3 skyColor(vec3 d) {
   return color + smoothstep(0.9998, 0.99985, sun) * spectrum(E_SUNDISC) + 0.25 * pow(max(sun, 0.0), 200.0) * spectrum(E_SUNGLOW);
 }
 
+/**
+ * Eyes scatter a bit of the light that gets into them, which makes a glare around everything bright:
+ * how much of it there is this far from a point, in degrees (CIE 146:2002). There is no need for a blur
+ * over the whole picture, as nothing else is that bright.
+ */
+float glare(float angle) {
+  float a = sqrt(angle * angle + 1.0); // right in the middle it's white anyway
+  return 10.0 / (a * a * a) + 5.0 / (a * a);
+}
+
 const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
 
 vec3 display(vec3 color) {
@@ -391,6 +405,47 @@ vec3 display(vec3 color) {
     color = mix(color * (squeezed / peak), vec3(squeezed), 1.0 - 1.0 / (0.15 * (peak - squeezed) + 1.0));
   }
   return mix(12.92 * color, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
+}
+`;
+
+// See shockwave.js
+const shockwave = /* glsl */ `
+uniform highp sampler2D uWaves; // a map for each of the last trips
+uniform int uWaveCount;
+uniform vec2 uWaveTrips[${MOST_WAVES}]; // when it started, and 1 or -1 for its direction
+uniform float uMemory; // for how long a flash stays visible
+uniform vec3 uFlashFrom, uFlash; // the one in our eyes: where we see it, and its strength
+
+/** Time, light and direction of a wave at this x and distance from the path. Light is 0 where it doesn't get. */
+vec4 waveAt(int i, vec2 place) {
+  vec2 at = (place - vec2(${float(FIRST)}, 0.0)) / ${float(STEP)};
+  if (at.x < 0.0 || at.x >= ${float(WIDTH - 1)} || at.y >= ${float(ROWS - 1)}) return vec4(0.0);
+  ivec2 low = ivec2(at), first = ivec2(0, i * ${ROWS});
+  vec2 share = at - vec2(low);
+  vec4 a = texelFetch(uWaves, first + low, 0), b = texelFetch(uWaves, first + low + ivec2(1, 0), 0);
+  vec4 c = texelFetch(uWaves, first + low + ivec2(0, 1), 0), e = texelFetch(uWaves, first + low + ivec2(1, 1), 0);
+  if (min(min(a.y, b.y), min(c.y, e.y)) <= 0.0) return vec4(0.0);
+  return mix(mix(a, b, share.x), mix(c, e, share.x), share.y);
+}
+
+/** How much light the last waves bring to something on the street, that we see at this time and Doppler factor. */
+float waveLight(vec3 place, vec3 normal, float time, float D) {
+  float sum = 0.0;
+  for (int i = 0; i < uWaveCount; i++) {
+    float side = uWaveTrips[i].y, away = length(vec2(place.y - ${float(HEIGHT)}, place.z));
+    vec4 wave = waveAt(i, vec2(side * place.x, away));
+    float since = time - uWaveTrips[i].x - wave.x, lasts = D * uMemory;
+    if (wave.y <= 0.0 || since < 0.0 || since > 10.0 * lasts) continue;
+    vec3 way = normalize(vec3(side * wave.z, wave.w / max(away, 1e-3) * vec2(place.y - ${float(HEIGHT)}, place.z)));
+    float facing = -dot(normal, way);
+    if (facing <= 0.0) continue;
+    // Is something in between? Not where the ship itself came along
+    float t = (away - ${float(REACH)}) / max(wave.w, 1e-3);
+    int id = SKY;
+    if (t > 0.0) testStreet(place + 0.01 * normal, -way, time, t, id);
+    if (id == SKY) sum += facing * wave.y / (${float(Math.PI)} * lasts) * exp(-since / lasts);
+  }
+  return sum;
 }
 `;
 
@@ -418,6 +473,7 @@ const float DARKEST = 512.0; // give up on light that is redshifted by more than
 ${motion}
 ${things}
 ${shading}
+${shockwave}
 
 void main() {
   vec2 screen = (2.0 * gl_FragCoord.xy - uSize) / max(uSize.x, uSize.y) * uZoom;
@@ -553,7 +609,8 @@ void main() {
 #else
   // How far the neighboring pixels are, to smooth out what is too fine to show
   vec3 w = fwidth(place);
-  startPixel(D, normal, max(dot(normal, SUN), 0.0) * sunlit);
+  bool onStreet = found != SKY && !onShip && !dark;
+  startPixel(D, normal, max(dot(normal, SUN), 0.0) * sunlit, onStreet ? waveLight(place, normal, when, D) : 0.0);
   vec3 color;
   if (dark) color = vec3(0.0);
   else if (found == SKY) color = skyColor(place);
@@ -587,6 +644,7 @@ void main() {
   }
   color *= gGain;
   if (dark) color = vec3(0.0);
+  if (uFlash.g > 0.0) color += uFlash * glare(degrees(2.0 * asin(min(0.5 * length(seen - uFlashFrom), 1.0))));
   color = display(color);
   result = vec4(color, 1.0);
 #endif

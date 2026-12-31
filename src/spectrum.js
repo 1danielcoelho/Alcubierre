@@ -19,6 +19,7 @@ const WIDTH = 2 * OCTAVES * PER_OCTAVE + 1;
 const AIR_TEMPERATURE = 300; // K, of everything on the ground
 const BOUNCE = 2; // the sky's share of the light, raised because the surroundings reflect some too
 const BRIGHTNESS = 1.9; // of a white surface in full sun
+const WAVE_SLOPE = -1.77; // of the spectrum of the shockwave
 
 function sample(table, first, wavelength) {
   const x = 32 * Math.log2(wavelength / 256) - first;
@@ -87,25 +88,37 @@ function sky(wavelength, air, haze, temperature) {
   return heat + ((space * absorbed) / Math.PI) * scattered * 0.6;
 }
 
+/**
+ * The shockwave of light, see shockwave.js. Its light has been blueshifted by all kinds of factors:
+ * there is about D^-3.2 as much of what is shifted by D. Adding up shifted heat like that gives a
+ * power law, a bit bluer than daylight. Scaled so that a white surface in it has luminance 1.
+ */
+const wave = (wavelength) => waveScale * (wavelength / 550) ** WAVE_SLOPE;
+let waveScale = 1;
+
 /** Radiances that aren't materials. The rows after the materials' in the texture. */
 export const EMITTERS = {
   zenith: (w) => sky(w, 1, 0.5, 240),
   horizon: (w) => sky(w, 3, 6, 285),
   sunDisc: (w) => (40 * sunlight(w)) / Math.PI, // the real one is 1000 times brighter
   sunGlow: (w) => sunlight(w) / Math.PI,
+  wave,
 };
 
-/** Three rows per material (lit by the sun, lit by the sky, own heat), then the emitters. */
+export const PER_MATERIAL = 4;
+
+/** The rows of each material (lit by the sun, lit by the sky, own heat, lit by the shockwave), then the emitters. */
 export const ROWS = [
   ...MATERIALS.flatMap((name) => [
     (w) => (reflectance(name, w) * sunlight(w)) / Math.PI,
     (w) => (reflectance(name, w) * skylight(w)) / Math.PI,
     (w) => (1 - reflectance(name, w)) * planck(w, AIR_TEMPERATURE),
+    (w) => reflectance(name, w) * wave(w),
   ]),
   ...Object.values(EMITTERS),
 ];
 export const EMITTER_ROW = Object.fromEntries(
-  Object.keys(EMITTERS).map((name, i) => [name, 3 * MATERIALS.length + i]),
+  Object.keys(EMITTERS).map((name, i) => [name, PER_MATERIAL * MATERIALS.length + i]),
 );
 
 /** CIE 1931 colour matching functions, as fitted by Wyman, Sloan and Shirley (2013). */
@@ -149,6 +162,11 @@ export const TO_RGB = (() => {
   const scale = [0, 1, 2].map((i) => [0, 1, 2].map((k) => (i === k ? (BRIGHTNESS * to[i]) / from[i] : 0)));
   return product(srgb, product(inverse, product(scale, bradford)));
 })();
+
+{
+  const [r, g, b] = multiply(TO_RGB, shiftedXYZ(wave, 1));
+  waveScale = 1 / (0.2126 * r + 0.7152 * g + 0.0722 * b);
+}
 
 /** The texture: linear RGB (may be negative) for each row and each log2(D). */
 export function buildLookup() {

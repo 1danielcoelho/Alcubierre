@@ -26,6 +26,7 @@ const CASES = {
   'falling out at the back': { ...deck, time: 7.5, eye: [-2.6, -0.8, 1.2], yaw: EAST + 0.4, w: [0, -4, 1] },
   'taken along at the front': { ...deck, time: 8, eye: [2.5, -0.3, 0.4], yaw: WEST, pitch: -0.2 },
   'halfway, just after it passed': { ...usual, time: 8.2, eye: [0, 1.65, 5.4], yaw: 0, pitch: 0.2 },
+  'halfway, the shockwave on the houses': { ...usual, time: 9.3, eye: [0, 1.65, 5.4], yaw: 0, pitch: 0.2 },
   'halfway, running, later': { ...usual, time: 10.5, eye: [2, 1.65, 5], yaw: -1.1, pitch: 0.2, w: [8, 1, 2] },
   'where it stops': { ...usual, time: 15.7, eye: [STOP + 9.5, 1.65, 2.6], yaw: WEST, pitch: 0.15 },
   'the gangway going in': { ...usual, time: -0.1, eye: [-STOP - 2, 4.2, 5.2], yaw: EAST + 0.9, pitch: -0.4 },

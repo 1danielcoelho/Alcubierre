@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ROWS, TO_RGB, buildLookup, planck, readLookup, shiftedXYZ } from '../src/spectrum.js';
+import { PER_MATERIAL, ROWS, TO_RGB, buildLookup, planck, readLookup, shiftedXYZ } from '../src/spectrum.js';
 import { MATERIALS, MATERIAL_ID } from '../src/scene.js';
 
 const lookup = buildLookup();
@@ -28,7 +28,7 @@ test('a black body seen at D is a black body at D times the temperature', () => 
 });
 
 test('materials look as expected in daylight', () => {
-  const colour = (name) => readLookup(lookup, 3 * MATERIAL_ID[name], 1);
+  const colour = (name) => readLookup(lookup, PER_MATERIAL * MATERIAL_ID[name], 1);
   for (const name of MATERIALS) assert.ok(luminance(colour(name)) > 0 && luminance(colour(name)) < 1.4, name);
   const [r, g, b] = colour('grass');
   assert.ok(g > r && g > b);
@@ -38,7 +38,7 @@ test('materials look as expected in daylight', () => {
 });
 
 test('grass outshines paving when shifted out of the infrared', () => {
-  const at = (name, D) => luminance(readLookup(lookup, 3 * MATERIAL_ID[name], D));
+  const at = (name, D) => luminance(readLookup(lookup, PER_MATERIAL * MATERIAL_ID[name], D));
   assert.ok(at('grass', 1) < 0.5 * at('paving', 1));
   assert.ok(at('grass', 1.6) > 1.5 * at('paving', 1.6));
 });

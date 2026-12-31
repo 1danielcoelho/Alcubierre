@@ -37,6 +37,9 @@ const SHOTS = {
   passingAway: after(10, 'middle', look(EAST, 0.15)),
   passingBack: after(12, 'middle', look(WEST, 0.15)),
   passingSlow: set('speed', 0.6) + 'ui.read();' + after(22, 'middle'),
+  flashMiddle: after(7.71, 'middle'),
+  flashHouses: after(9.5, 'middle'),
+  flashB: after(14.71, 'b'),
   arriving153: after(15.3, 'b'),
   arriving157: after(15.7, 'b'),
   arriving16: after(16, 'b'),
@@ -67,7 +70,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
       await page.send('Page.reload');
       await new Promise((done) => setTimeout(done, 300));
       for (let i = 0; !(await page.evaluate('!!window.alcubierre').catch(() => false)) && i < 200; i++) await new Promise((done) => setTimeout(done, 50));
-      await page.evaluate(`(() => {
+      await page.evaluate(`(async () => {
         const { drive, player, ui, view, visit, go, advance, draw } = alcubierre;
         view.renderer.setAnimationLoop(null);
         ui.read();
@@ -75,6 +78,10 @@ await Promise.all(Array.from({ length: 4 }, async () => {
         ui.read();
         view.resize();
         draw();
+        while (view.waves.busy) { // calculating the shockwave
+          await new Promise((done) => setTimeout(done, 20));
+          draw();
+        }
       })()`);
       const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(new URL(`${name}.png`, out), Buffer.from(data, 'base64'));

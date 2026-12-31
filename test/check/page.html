@@ -22,7 +22,7 @@
       aboard: !!aboard, position: eye, yaw, pitch, eyeY: eye[1] + (aboard ? HEIGHT : 0), w: [w[0], 0, w[2]], eyeW: w[1],
     });
     view.fov = fov;
-    view.setScene(player, drive, { c, wall, effects: { doppler: true, beaming: true } });
+    view.setScene(player, drive, { c, wall, effects: { doppler: true, beaming: true, shockwave: !check } });
     return view;
   };
 
@@ -39,8 +39,10 @@
   };
 
   /** Milliseconds per frame. The GPU works in the background, so only reading back a pixel tells. */
-  window.measure = (options, frames = 40) => {
+  window.measure = async (options, frames = 40) => {
     const view = prepare(0, options);
+    while (view.waves.busy) await new Promise((done) => setTimeout(done, 20)); // calculating the shockwave
+    prepare(0, options);
     const target = new THREE.WebGLRenderTarget(options.width, options.height, { depthBuffer: false });
     const pixel = new Uint8Array(4);
     const run = (count) => {
