@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Check</title>
+<script type="importmap">
+  { "imports": { "three": "../../vendor/three.min.js" } }
+</script>
+<canvas id="view"></canvas>
+<script type="module">
+  import * as THREE from 'three';
+  import { HEIGHT } from '../../src/drive.js';
+  import { Player } from '../../src/player.js';
+  import { View } from '../../src/view.js';
+  import { travel } from './travel.js';
+
+  const views = {};
+  const prepare = (check, { trips, time, c, wall, eye, yaw, pitch, w = [0, 0, 0], aboard, fov = 90 }) => {
+    const view = (views[check] ??= new View(document.createElement('canvas'), { check }));
+    const drive = travel(trips, c);
+    drive.time = time;
+    const player = new Player({ position: eye, drive });
+    Object.assign(player, {
+      aboard: !!aboard, position: eye, yaw, pitch, eyeY: eye[1] + (aboard ? HEIGHT : 0), w: [w[0], 0, w[2]], eyeW: w[1],
+    });
+    view.fov = fov;
+    view.setScene(player, drive, { c, wall, effects: { doppler: true, beaming: true } });
+    return view;
+  };
+
+  /** The numbers behind each pixel, see traceFragment. */
+  window.capture = (check, options) => {
+    const { width, height } = options;
+    const view = prepare(check, options);
+    const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, depthBuffer: false });
+    view.draw(target);
+    const pixels = new Float32Array(4 * width * height);
+    view.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+    target.dispose();
+    return Array.from(pixels);
+  };
+
+  /** Milliseconds per frame. The GPU works in the background, so only reading back a pixel tells. */
+  window.measure = (options, frames = 40) => {
+    const view = prepare(0, options);
+    const target = new THREE.WebGLRenderTarget(options.width, options.height, { depthBuffer: false });
+    const pixel = new Uint8Array(4);
+    const run = (count) => {
+      const start = performance.now();
+      for (let i = 1; i <= count; i++) {
+        view.draw(target);
+        // Not all at once, or Windows resets a GPU that is busy for seconds
+        if (i % 5 === 0) view.renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+      }
+      return (performance.now() - start) / count;
+    };
+    run(20); // let the GPU wake up
+    const time = run(frames);
+    target.dispose();
+    return time;
+  };
+</script>

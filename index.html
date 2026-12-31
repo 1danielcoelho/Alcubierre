@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Alcubierre drive</title>
+    <meta name="description" content="Ride a warp drive down a street with slow light, or watch it go by, and get on or off whenever you like" />
+    <link rel="icon" href="data:," />
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three.min.js" } }
+    </script>
+    <style>
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
+        background: #a9c0d8;
+        color: #fff;
+        font: 18px/1.5 system-ui, sans-serif;
+        touch-action: none; /* no zooming or pulling to refresh while playing */
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+      }
+      #view {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+        cursor: grab;
+        touch-action: none;
+      }
+      #view:active { cursor: grabbing; }
+      #panel, #help {
+        position: fixed;
+        left: max(12px, env(safe-area-inset-left));
+        box-sizing: border-box;
+        border-radius: 10px;
+        background: #000a;
+      }
+      #panel {
+        top: max(12px, env(safe-area-inset-top));
+        width: 340px;
+        max-height: calc(100dvh - 80px);
+        padding: 14px 18px;
+        overflow: auto;
+        touch-action: pan-y;
+        font-variant-numeric: tabular-nums;
+      }
+      #help {
+        bottom: max(12px, env(safe-area-inset-bottom));
+        max-width: calc(100vw - 24px);
+        padding: 8px 16px;
+        pointer-events: none;
+      }
+      label { display: block; margin-top: 12px; }
+      output { float: right; }
+      input[type='range'] { display: block; width: 100%; margin: 6px 0 0; }
+      label:has(:disabled) { opacity: 0.5; }
+      input[type='checkbox'] { width: 18px; height: 18px; vertical-align: -3px; }
+      summary { margin-top: 12px; cursor: pointer; }
+      h2 { margin: 12px 0 0; font-size: inherit; }
+      label:has([type='checkbox']) { margin-top: 4px; }
+      .why {
+        border: 1px solid #fff6;
+        background: #000a;
+        color: inherit;
+        font: inherit;
+        position: relative;
+        width: 20px;
+        height: 20px;
+        margin-left: 2px;
+        padding: 0;
+        border-radius: 50%;
+        font-size: 13px;
+        line-height: 1;
+        vertical-align: 1px;
+        cursor: help;
+      }
+      .why::after { content: ''; position: absolute; inset: -5px; } /* easier to tap */
+      #tip {
+        position: fixed;
+        box-sizing: border-box;
+        width: max-content;
+        max-width: min(320px, calc(100vw - 16px));
+        padding: 10px 14px;
+        border: 1px solid #fff6;
+        border-radius: 10px;
+        background: #111;
+        font-size: 16px;
+        line-height: 1.4;
+        pointer-events: none;
+      }
+      #readout { display: flex; justify-content: space-between; font-size: 30px; font-weight: 700; line-height: 1.3; }
+      #map { display: block; width: 100%; margin: 6px 0 4px; overflow: visible; fill: none; stroke-linecap: round; }
+      #map text { fill: #fff; font-size: 14px; text-anchor: middle; }
+      #map > text { font-size: 28px; font-weight: 700; }
+      #map .ground { stroke: #fff8; stroke-width: 2; }
+      #map .ramp { fill: #fff6; }
+      #map .wall { stroke: #7fd0ff; }
+      #map .core { stroke: #fff8; stroke-width: 0.75; }
+      #map .deck { stroke: #fff; stroke-width: 2; }
+      #map .ring { stroke: #ffc83d; stroke-width: 1.75; }
+      #map .you { stroke: #ff7a3d; stroke-width: 2.5; }
+      #map .you circle { fill: #ff7a3d; stroke: none; }
+      #map .you text { stroke: none; fill: #ff9a68; }
+      .row { display: flex; gap: 6px; margin-top: 8px; }
+      .row button {
+        flex: 1;
+        padding: 6px 2px;
+        border: 1px solid #fff6;
+        border-radius: 8px;
+        background: #fff2;
+        color: inherit;
+        font: inherit;
+        font-size: 16px;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .row button:hover { background: #fff4; }
+      .row button[aria-pressed='true'] { background: #fff; color: #000; }
+      .row button:disabled { opacity: 0.5; cursor: default; }
+      .row #go { flex: 2; background: #d8632f; font-weight: 700; }
+      #about { float: right; margin: 6px -6px 0 0; padding: 6px; color: inherit; }
+      #stick, #jump {
+        position: fixed;
+        box-sizing: border-box;
+        border: 2px solid #fff8;
+        border-radius: 50%;
+        background: #0004;
+      }
+      #stick {
+        left: calc(90px + env(safe-area-inset-left));
+        top: calc(100dvh - 90px - env(safe-area-inset-bottom));
+        width: 120px;
+        height: 120px;
+        margin: -60px;
+        pointer-events: none;
+      }
+      #stick::after {
+        content: '';
+        position: absolute;
+        inset: 32px;
+        border-radius: 50%;
+        background: #fffa;
+        transform: var(--knob, none);
+      }
+      #jump {
+        right: calc(30px + env(safe-area-inset-right));
+        bottom: calc(45px + env(safe-area-inset-bottom));
+        width: 90px;
+        height: 90px;
+        padding: 0;
+        color: #fff;
+        font: inherit;
+        touch-action: none;
+      }
+      #jump:active { background: #fff6; }
+      body:not(.touch) :is(#stick, #jump), .touch #help { display: none; }
+      #help .touch-help { display: none; }
+      @media (pointer: coarse) {
+        #help .touch-help { display: inline; }
+        #help .mouse-help { display: none; }
+      }
+      @media (max-width: 600px), (max-height: 600px) {
+        /* No room for both the options and the controls */
+        body:has(#options[open]) :is(#stick, #jump, #help) { display: none; }
+      }
+      @media (max-width: 500px) {
+        #panel { right: max(12px, env(safe-area-inset-right)); width: auto; }
+      }
+      #crosshair {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        width: 6px;
+        height: 6px;
+        margin: -5px;
+        border: 2px solid #000a;
+        border-radius: 50%;
+        background: #fff;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="crosshair"></div>
+    <div id="panel">
+      <div id="readout"><span id="now"></span><span id="now-speed"></span></div>
+      <svg id="map" role="img" aria-label="Where the ship and you are"></svg>
+      <div class="row"><button type="button" id="go">Go</button><button type="button" id="pause">Pause</button></div>
+      <h2>Teleport</h2>
+      <div class="row"><button type="button" id="ship">Ship</button><button type="button" id="a">A</button><button type="button" id="middle">Middle</button><button type="button" id="b">B</button></div>
+        <label>Speed of the ship <button type="button" class="why" aria-label="Explain" data-tip="How fast the bubble moves. Around the ship, space goes along with it, so nothing there ever outruns light. Applies from the next trip on.">?</button> <output id="speed-value"></output>
+          <input id="speed" type="range" min="0.1" max="5" step="0.1" value="2" /></label>
+        <label>Speed of light <button type="button" class="why" aria-label="Explain" data-tip="Light at 10 m/s needs 12 seconds from A or B to the middle. The clocks show it: the red hand goes around once per second (it can't keep up below about 7 m/s), and clocks that are further away are behind.">?</button> <output id="c-value"></output>
+          <input id="c" type="range" min="0" max="1" step="0.001" value="0.344" /></label>
+      <a id="about" href="https://github.com/1danielcoelho/Alcubierre" target="_blank" rel="noopener">What's this?</a>
+      <details id="options">
+        <summary>Options</summary>
+        <label>Thickness of the wall <button type="button" class="why" aria-label="Explain" data-tip="Spacetime is only curved in the wall of the bubble. Around the ship and outside, it is completely flat.">?</button> <output id="wall-value"></output>
+          <input id="wall" type="range" min="0.5" max="1.8" step="0.1" value="1.5" /></label>
+        <h2>Effects</h2>
+        <label><input id="doppler" type="checkbox" checked /> Doppler shift (color)</label>
+        <label><input id="beaming" type="checkbox" checked /> Beaming (brightness)</label>
+        <h2>View</h2>
+        <label><input id="crosshair-toggle" type="checkbox" checked /> Crosshair</label>
+        <label>Field of view <output id="fov-value"></output>
+          <input id="fov" type="range" min="60" max="130" step="1" /></label>
+        <label>Look sensitivity <output id="sensitivity-value"></output>
+          <input id="sensitivity" type="range" min="0.2" max="3" step="0.1" value="1" /></label>
+      </details>
+    </div>
+    <div id="tip" role="tooltip" hidden></div>
+    <div id="stick"></div>
+    <button id="jump">Jump</button>
+    <div id="help">
+      <span class="mouse-help">WASD to move · Shift to sprint · Space to jump</span>
+      <span class="touch-help">Tap to show the controls · Joystick to move, further out to sprint · Drag to look around</span>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
